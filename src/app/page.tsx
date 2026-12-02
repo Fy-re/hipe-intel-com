@@ -2,8 +2,13 @@
 
 import Link from "next/link";
 import { Show, UserButton } from "@clerk/nextjs";
+import { Calendar, MapPin, ArrowRight } from "lucide-react";
+import { EVENTS, isUpcomingEvent } from "@/data/community";
 
 export default function HomePage() {
+  
+  const upcomingEvents = EVENTS.filter(isUpcomingEvent).slice(0, 3);
+
   return (
     <main className="min-h-screen bg-gray-950 text-white">
       {/* Hero Section */}
@@ -102,6 +107,64 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Upcoming Events Section */}
+      {upcomingEvents.length > 0 && (
+        <section className="py-16 px-4 bg-gray-950 border-y border-gray-900">
+          <div className="max-w-5xl mx-auto">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+              <div>
+                <h2 className="text-3xl sm:text-4xl font-bold mb-2">
+                  Upcoming <span className="text-blue-500">Events</span>
+                </h2>
+                <p className="text-gray-400 text-sm sm:text-base">
+                  Workshops, agency info sessions, and CUNY IC networking.
+                </p>
+              </div>
+              <Link
+                href="/community?tab=events"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 hover:text-blue-300 transition shrink-0"
+              >
+                View all & RSVP
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {upcomingEvents.map((event) => (
+                <Link
+                  key={event.id}
+                  href="/community?tab=events"
+                  className="bg-gray-900 border border-gray-800 hover:border-blue-500 rounded-xl p-6 transition flex flex-col justify-between group"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-3">
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                        {event.host}
+                      </span>
+                      <span className="text-xs text-gray-400">{event.category}</span>
+                    </div>
+                    <h3 className="text-lg font-bold text-white group-hover:text-blue-400 transition mb-3">
+                      {event.title}
+                    </h3>
+                  </div>
+
+                  <div className="space-y-1.5 text-xs text-gray-400 border-t border-gray-800 pt-4">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                      <span>{event.date}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                      <span>{event.location}</span>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Features Section - Fixed 2x2 Grid */}
       <section className="py-16 px-4 bg-gray-900/50">
