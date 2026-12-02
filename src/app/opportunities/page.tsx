@@ -53,8 +53,7 @@ export default function OpportunitiesPage() {
 						<span className="text-blue-500">Opportunities</span>
 					</h1>
 					<p className="text-gray-400 text-lg max-w-2xl">
-						Curated internships, scholarships, and entry-level pathways across the
-						18 U.S. Intelligence Community agencies for CUNY students.
+						Curated internships, scholarships, and entry-level pathways across the 18 U.S. Intelligence Community agencies for CUNY students.
 					</p>
 				</div>
 
