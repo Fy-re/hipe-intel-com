@@ -2,14 +2,41 @@
 import { NextResponse } from "next/server";
 import { isActiveOpportunity, type Opportunity } from "@/app/opportunities/data";
 
-const IC_AGENCY_REGEX =
-	/\b(intelligence|cia|nsa|fbi|dia|nga|nro|odni|homeland security|customs and border|secret service|cisa|state|treasury|energy|drug enforcement|defense|army|navy|air force|space force|marine corps|coast guard)\b/i;
+// [pattern, shortLabel, isCoreIC]
+// Specific bureaus go first so they match before parent departments (like DoD or DHS)
+const AGENCY_RULES: [RegExp, string, boolean][] = [
+	[/central intelligence|\bcia\b/i, "CIA", true],
+	[/national security agency|\bnsa\b/i, "NSA", true],
+	[/federal bureau of investigation|\bfbi\b/i, "FBI", true],
+	[/defense intelligence agency|\bdia\b/i, "DIA", true],
+	[/national geospatial|\bnga\b/i, "NGA", true],
+	[/national reconnaissance|\bnro\b/i, "NRO", true],
+	[/director of national intelligence|\bodni\b/i, "ODNI", true],
+	[/secret service/i, "DHS / Secret Service", true],
+	[/office of naval intelligence|\boni\b/i, "U.S. Navy / ONI", true],
+	[/drug enforcement|\bdea\b/i, "DEA", true],
+	[/office of intelligence and analysis/i, "DHS / I&A", true],
+	[/customs and border/i, "DHS / CBP", false],
+	[/cybersecurity and infrastructure|\bcisa\b/i, "DHS / CISA", false],
+	[/air force/i, "U.S. Air Force", false],
+	[/space force/i, "U.S. Space Force", false],
+	[/marine corps/i, "U.S. Marine Corps", false],
+	[/\barmy\b/i, "U.S. Army", false],
+	[/\bnavy\b/i, "U.S. Navy", false],
+	[/homeland security/i, "DHS", false],
+	[/department of state/i, "State Dept.", false],
+	[/department of the treasury/i, "Treasury", false],
+	[/department of energy/i, "Energy (DOE)", false],
+	[/department of defense/i, "DoD", false],
+];
 
-const EXCLUDED_TITLE_REGEX =
-	/\b(supervisory|senior|lead|chief|director|manager|executive)\b/i;
-
-const EXCLUDED_TEXT_REGEX =
-	/\b(previous military experience|prior military|active duty)\b/i;
+function matchAgency(orgName = "", deptName = "") {
+	const combined = `${orgName} ${deptName}`;
+	for (const [pattern, shortLabel, isCoreIC] of AGENCY_RULES) {
+		if (pattern.test(combined)) return { shortLabel, isCoreIC };
+	}
+	return null;
+}
 
 function formatDeadline(isoDate?: string): string {
 	if (!isoDate) return "See Posting";
@@ -44,16 +71,7 @@ export async function GET() {
 		return NextResponse.json({ opportunities: [] });
 	}
 
-	try {
-		const params = new URLSearchParams({
-			JobCategoryCode: "0132;0134;0080;1541;1811",
-			HiringPath: "student;graduates",
-			PayGradeLow: "04",
-			PayGradeHigh: "07",
-			ResultsPerPage: "25",
-			Fields: "Full",
-		});
-
+	const fetchUsaJobs = async (params: URLSearchParams) => {
 		const res = await fetch(
 			`https://data.usajobs.gov/api/search?${params.toString()}`,
 			{
@@ -65,59 +83,77 @@ export async function GET() {
 				next: { revalidate: 3600 }, // Cache for 1 hour
 			}
 		);
-
-		if (!res.ok) {
-			throw new Error(`USAJOBS returned ${res.status}`);
-		}
-
+		if (!res.ok) throw new Error(`USAJOBS returned ${res.status}`);
 		const data = await res.json();
-		const items = data?.SearchResult?.SearchResultItems ?? [];
+		return data?.SearchResult?.SearchResultItems ?? [];
+	};
 
-		const entryLevelItems = items.filter((item: any) => {
+	try {
+		const [icSeriesItems, studentTraineeItems] = await Promise.all([
+			fetchUsaJobs(
+				new URLSearchParams({
+					JobCategoryCode: "0132;0134;0080;1541;1811",
+					HiringPath: "student;graduates",
+					PayGradeLow: "04",
+					PayGradeHigh: "07",
+					ResultsPerPage: "25",
+					Fields: "Full",
+				})
+			),
+			fetchUsaJobs(
+				new URLSearchParams({
+					JobCategoryCode: "0099",
+					ResultsPerPage: "500",
+					Fields: "Full",
+				})
+			),
+		]);
+
+		const toOpportunity = (item: any, requireCoreIC: boolean): Opportunity | null => {
 			const desc = item.MatchedObjectDescriptor ?? {};
 			const details = desc.UserArea?.Details ?? {};
-			const title = desc.PositionTitle || "";
-			const orgText = `${desc.OrganizationName || ""} ${desc.DepartmentName || ""}`;
-			const fullText = `${details.JobSummary || ""} ${desc.QualificationSummary || ""}`;
+
+			const agencyMatch = matchAgency(desc.OrganizationName, desc.DepartmentName);
+			if (!agencyMatch) return null;
+			if (requireCoreIC && !agencyMatch.isCoreIC) return null;
 
 			const lowGrade = Number(details.LowGrade);
 			const highGrade = Number(details.HighGrade);
-
-			if (!IC_AGENCY_REGEX.test(orgText)) return false;
-			if (EXCLUDED_TITLE_REGEX.test(title)) return false;
-			if (EXCLUDED_TEXT_REGEX.test(fullText)) return false;
-			if (!Number.isNaN(lowGrade) && lowGrade > 7) return false;
-			if (!Number.isNaN(highGrade) && highGrade > 11) return false; 
-
-			return true;
-		});
-
-		const mapped: Opportunity[] = entryLevelItems.map((item: any) => {
-			const desc = item.MatchedObjectDescriptor ?? {};
-			const details = desc.UserArea?.Details ?? {};
-			const summary =
-				details.JobSummary ||
-				desc.PositionFormattedDescription?.[0]?.Content ||
-				"View the official USAJOBS announcement for full qualifications and duties.";
+			if (!Number.isNaN(lowGrade) && lowGrade > 7) return null;
+			if (!Number.isNaN(highGrade) && highGrade > 11) return null;
 
 			return {
 				id: `usajobs-${item.MatchedObjectId}`,
 				title: desc.PositionTitle || "Federal Intelligence Opportunity",
-				agency: desc.OrganizationName || desc.DepartmentName || "U.S. Federal Agency",
+				agency: agencyMatch.shortLabel,
 				type: inferType(desc.PositionTitle || "", details.HiringPath),
 				location: desc.PositionLocationDisplay || "Multiple Locations",
 				clearance: details.SecurityClearance || "See Posting",
 				deadline: formatDeadline(desc.ApplicationCloseDate),
-				description: summary,
+				description:
+					details.JobSummary ||
+					desc.PositionFormattedDescription?.[0]?.Content ||
+					"View the official USAJOBS announcement for full qualifications and duties.",
 				applyUrl: (desc.PositionURI || "https://www.usajobs.gov/").replace(":443", ""),
 			};
+		};
+
+		const combined = [
+			...studentTraineeItems.map((item: any) => toOpportunity(item, true)),
+			...icSeriesItems.map((item: any) => toOpportunity(item, false)),
+		].filter((opp): opp is Opportunity => opp !== null && isActiveOpportunity(opp));
+
+		// Dedupe by ID
+		const seen = new Set<string>();
+		const unique = combined.filter((opp) => {
+			if (seen.has(opp.id)) return false;
+			seen.add(opp.id);
+			return true;
 		});
 
-		const active = mapped.filter(isActiveOpportunity);
-
 		return NextResponse.json({
-			opportunities: active,
-			total: active.length,
+			opportunities: unique,
+			total: unique.length,
 		});
 	} catch (err) {
 		console.error("❌ USAJOBS fetch failed:", err);

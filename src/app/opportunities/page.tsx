@@ -77,8 +77,8 @@ export default function OpportunitiesPage() {
 								key={category}
 								onClick={() => setSelectedCategory(category)}
 								className={`px-4 py-2 rounded-full text-xs font-medium transition ${selectedCategory === category
-										? "bg-blue-600 text-white"
-										: "bg-gray-900 text-gray-300 border border-gray-800 hover:border-blue-500"
+									? "bg-blue-600 text-white"
+									: "bg-gray-900 text-gray-300 border border-gray-800 hover:border-blue-500"
 									}`}
 							>
 								{category}
@@ -104,7 +104,7 @@ export default function OpportunitiesPage() {
 										<span className="px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
 											{opp.agency}
 										</span>
-										<span className="text-xs font-medium text-gray-400 bg-gray-950 px-3 py-1 rounded-full border border-gray-800">
+										<span className="text-xs font-medium text-gray-400 bg-gray-950 px-3 py-1 rounded-full border border-gray-800 whitespace-nowrap shrink-0">
 											{opp.type}
 										</span>
 									</div>
