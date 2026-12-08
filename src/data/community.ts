@@ -12,6 +12,8 @@ export interface Post {
   groupId: string;
   title: string;
   author: string;
+  authorId?: string;
+  verifiedBadge?: string;
   createdAt: string;
   content: string;
   replies: number;
@@ -140,3 +142,32 @@ export function isUpcomingEvent(event: CommunityEvent): boolean {
   if (Number.isNaN(parsed)) return true; // Keep events with TBD / non-date strings
   return parsed + 86_400_000 >= Date.now();
 }
+
+
+export interface Reply {
+  id: string;
+  author: string;
+  createdAt: string;
+  content: string;
+}
+
+export const INITIAL_REPLIES: Record<string, Reply[]> = {
+  "1": [
+    {
+      id: "r1",
+      author: "johnjay_grad",
+      createdAt: "2h ago",
+      content:
+        "Yes—list everything within the timeframe asked (usually 10 years, or back to age 18). Even short summer retail jobs need to be on there so there are no unexplained gaps.",
+    },
+  ],
+  "3": [
+    {
+      id: "r2",
+      author: "baruch_sec",
+      createdAt: "1h ago",
+      content:
+        "Yep, 9–12 months out is standard. Apply the fall before the summer you want to start.",
+    },
+  ],
+};

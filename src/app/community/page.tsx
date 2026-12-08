@@ -1,10 +1,12 @@
 // src/app/community/page.tsx
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
-import { Search, Calendar, MapPin, Clock, MessageSquare, Users, ExternalLink, Plus, } from "lucide-react";
-import { GROUPS, POSTS, EVENTS, EVENT_CATEGORIES, isUpcomingEvent, } from "@/data/community";
+import { Search, Calendar, MapPin, Clock, MessageSquare, Users, ExternalLink, Plus, Send, ShieldCheck, } from "lucide-react";
+import { GROUPS, POSTS, EVENTS, EVENT_CATEGORIES, isUpcomingEvent, INITIAL_REPLIES, type Post, type Reply, } from "@/data/community";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, } from "@/components/ui/sheet";
+import Link from "next/link";
 
 
 const matches = (query: string, ...fields: string[]) =>
@@ -40,15 +42,115 @@ function SearchBar({
 
 function CommunityContent() {
   const searchParams = useSearchParams();
-  const [tab, setTab] = useState<"groups" | "events">(searchParams.get("tab") === "events" ? "events" : "groups" );
+  const [tab, setTab] = useState<"groups" | "events">(searchParams.get("tab") === "events" ? "events" : "groups");
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [eventCategory, setEventCategory] = useState("All");
 
+  const [activePost, setActivePost] = useState<Post | null>(null);
+  const [repliesByPost, setRepliesByPost] =
+    useState<Record<string, Reply[]>>(INITIAL_REPLIES);
+  const [replyText, setReplyText] = useState("");
+
+  const activeReplies = activePost ? repliesByPost[activePost.id] ?? [] : [];
+
+  const handleAddReply = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePost || !replyText.trim()) return;
+
+    const newReply: Reply = {
+      id: Date.now().toString(),
+      author: "you",
+      createdAt: "Just now",
+      content: replyText.trim(),
+    };
+
+    setRepliesByPost((prev) => ({
+      ...prev,
+      [activePost.id]: [...(prev[activePost.id] ?? []), newReply],
+    }));
+    setReplyText("");
+  };
+
+  const [posts, setPosts] = useState<Post[]>(POSTS);
+  const [isNewPostOpen, setIsNewPostOpen] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newContent, setNewContent] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Load saved posts from MongoDB on mount
+  useEffect(() => {
+    async function loadPosts() {
+      try {
+        const res = await fetch("/api/posts");
+        if (!res.ok) return;
+        const data = await res.json();
+
+        const dbPosts: Post[] = data.map((p: any) => ({
+          id: p._id,
+          groupId: p.groupId,
+          title: p.title,
+          author: p.author,
+          authorId: p.authorId,
+          verifiedBadge: p.verifiedBadge,
+          createdAt: new Date(p.createdAt).toLocaleDateString(),
+          content: p.content,
+          replies: Array.isArray(p.replies) ? p.replies.length : 0,
+        }));
+
+        // Shows real MongoDB posts at the top, followed by starter posts
+        setPosts(dbPosts.length > 0 ? dbPosts : POSTS);
+      } catch (err) {
+        console.error("Error loading posts:", err);
+      }
+    }
+    loadPosts();
+  }, []);
+
+  const handleCreatePost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeGroupId || !newTitle.trim() || !newContent.trim()) return;
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/posts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          groupId: activeGroupId,
+          title: newTitle.trim(),
+          content: newContent.trim(),
+        }),
+      });
+
+      if (!res.ok) return;
+      const saved = await res.json();
+
+      const createdPost: Post = {
+        id: saved._id,
+        groupId: saved.groupId,
+        title: saved.title,
+        author: saved.author,
+        authorId: saved.authorId,
+        verifiedBadge: saved.verifiedBadge,
+        createdAt: "Just now",
+        content: saved.content,
+        replies: 0,
+      };
+
+      setPosts((prev) => [createdPost, ...prev]);
+      setNewTitle("");
+      setNewContent("");
+      setIsNewPostOpen(false);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const activeGroup = GROUPS.find((g) => g.id === activeGroupId) ?? null;
 
   const filteredPosts = activeGroup
-    ? POSTS.filter(
+    ? posts.filter(
       (p) =>
         p.groupId === activeGroup.id &&
         matches(query, p.title, p.content, p.author)
@@ -56,11 +158,11 @@ function CommunityContent() {
     : [];
 
   const filteredEvents = EVENTS.filter(
-  (e) =>
-    isUpcomingEvent(e) &&
-    (eventCategory === "All" || e.category === eventCategory) &&
-    matches(query, e.title, e.host, e.location, e.description)
-);
+    (e) =>
+      isUpcomingEvent(e) &&
+      (eventCategory === "All" || e.category === eventCategory) &&
+      matches(query, e.title, e.host, e.location, e.description)
+  );
 
   const switchTab = (next: "groups" | "events") => {
     setTab(next);
@@ -118,8 +220,8 @@ function CommunityContent() {
                       setQuery("");
                     }}
                     className={`w-full text-left rounded-xl p-4 border transition ${isActive
-                        ? "bg-blue-600/10 border-blue-500 text-white"
-                        : "bg-gray-900 border-gray-800 text-gray-300 hover:border-gray-700"
+                      ? "bg-blue-600/10 border-blue-500 text-white"
+                      : "bg-gray-900 border-gray-800 text-gray-300 hover:border-gray-700"
                       }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
@@ -164,7 +266,10 @@ function CommunityContent() {
                         {activeGroup.description}
                       </p>
                     </div>
-                    <button className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-sm font-medium px-5 py-2.5 rounded-xl transition shrink-0">
+                    <button
+                      onClick={() => setIsNewPostOpen(true)}
+                      className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-sm font-medium px-5 py-2.5 rounded-xl transition shrink-0"
+                    >
                       <Plus className="w-4 h-4" />
                       New Post
                     </button>
@@ -188,7 +293,26 @@ function CommunityContent() {
                           className="bg-gray-900 border border-gray-800 hover:border-blue-500 rounded-xl p-6 transition"
                         >
                           <div className="flex justify-between text-xs text-gray-400 mb-2">
-                            <span>@{post.author}</span>
+                            <div className="flex items-center gap-2 text-xs text-gray-400">
+                              {post.authorId ? (
+                                <Link
+                                  href={`/profile/${post.authorId}`}
+                                  className="text-blue-400 hover:underline font-medium"
+                                >
+                                  @{post.author}
+                                </Link>
+                              ) : (
+                                <span>@{post.author}</span>
+                              )}
+                              {post.verifiedBadge && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                  <ShieldCheck className="w-3 h-3" />
+                                  {post.verifiedBadge}
+                                </span>
+                              )}
+                              <span>•</span>
+                              <span>{post.createdAt}</span>
+                            </div>
                             <span>{post.createdAt}</span>
                           </div>
                           <h3 className="text-lg font-bold mb-2">{post.title}</h3>
@@ -197,7 +321,10 @@ function CommunityContent() {
                             <span className="text-blue-400 font-medium">
                               {post.replies} replies
                             </span>
-                            <button className="text-gray-400 hover:text-white transition">
+                            <button
+                              onClick={() => setActivePost(post)}
+                              className="text-gray-400 hover:text-white transition"
+                            >
                               Open thread →
                             </button>
                           </div>
@@ -288,6 +415,143 @@ function CommunityContent() {
             )}
           </div>
         )}
+
+        {/* THREAD SLIDE-OVER DRAWER */}
+        <Sheet
+          open={!!activePost}
+          onOpenChange={(open) => !open && setActivePost(null)}
+        >
+          <SheetContent
+            side="right"
+            className="w-full sm:max-w-lg bg-gray-950 border-l border-gray-800 text-white flex flex-col p-0"
+          >
+            {activePost && (
+              <>
+                <SheetHeader className="p-6 border-b border-gray-800 text-left">
+                  <div className="flex items-center gap-2 text-xs text-gray-400 mb-1">
+                    <span>@{activePost.author}</span>
+                    <span>•</span>
+                    <span>{activePost.createdAt}</span>
+                  </div>
+                  <SheetTitle className="text-xl font-bold text-white">
+                    {activePost.title}
+                  </SheetTitle>
+                  <SheetDescription className="text-sm text-gray-300 pt-2">
+                    {activePost.content}
+                  </SheetDescription>
+                </SheetHeader>
+
+                {/* Replies List */}
+                <div className="flex-1 overflow-y-auto p-6 space-y-4">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+                    Replies ({activeReplies.length})
+                  </p>
+
+                  {activeReplies.length === 0 ? (
+                    <p className="text-sm text-gray-500 py-6 text-center">
+                      No replies yet. Start the discussion below.
+                    </p>
+                  ) : (
+                    activeReplies.map((reply) => (
+                      <div
+                        key={reply.id}
+                        className="bg-gray-900 border border-gray-800 rounded-xl p-4"
+                      >
+                        <div className="flex justify-between text-xs text-gray-400 mb-1.5">
+                          <span className="text-blue-400 font-medium">
+                            @{reply.author}
+                          </span>
+                          <span>{reply.createdAt}</span>
+                        </div>
+                        <p className="text-sm text-gray-200">{reply.content}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Reply Input */}
+                <form
+                  onSubmit={handleAddReply}
+                  className="p-4 border-t border-gray-800 bg-gray-900/50 flex gap-2"
+                >
+                  <input
+                    type="text"
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder="Write a reply..."
+                    className="flex-1 bg-gray-900 border border-gray-800 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition"
+                  />
+                  <button
+                    type="submit"
+                    className="inline-flex items-center justify-center bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-xl transition shrink-0"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+              </>
+            )}
+          </SheetContent>
+        </Sheet>
+
+        {/* NEW POST SLIDE-OVER DRAWER */}
+        <Sheet open={isNewPostOpen} onOpenChange={setIsNewPostOpen}>
+          <SheetContent
+            side="right"
+            className="w-full sm:max-w-lg bg-gray-950 border-l border-gray-800 text-white flex flex-col p-6"
+          >
+            <SheetHeader className="text-left mb-6">
+              <SheetTitle className="text-xl font-bold text-white">
+                Create a New Thread
+              </SheetTitle>
+              <SheetDescription className="text-sm text-gray-400">
+                Posting in{" "}
+                <span className="text-blue-400 font-medium">
+                  {GROUPS.find((g) => g.id === activeGroupId)?.name}
+                </span>
+              </SheetDescription>
+            </SheetHeader>
+
+            <form onSubmit={handleCreatePost} className="flex flex-col flex-1 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-1.5">
+                  Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="e.g., Tips for FBI Honors Internship interview?"
+                  className="w-full bg-gray-900 border border-gray-800 focus:border-blue-500 rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-500 outline-none transition"
+                />
+              </div>
+
+              <div className="flex-1 flex flex-col">
+                <label className="block text-xs font-medium text-gray-400 mb-1.5">
+                  Details
+                </label>
+                <textarea
+                  required
+                  rows={6}
+                  value={newContent}
+                  onChange={(e) => setNewContent(e.target.value)}
+                  placeholder="Share your question, resource, or discussion topic..."
+                  className="w-full flex-1 bg-gray-900 border border-gray-800 focus:border-blue-500 rounded-xl p-4 text-sm text-white placeholder-gray-500 outline-none transition resize-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-medium py-2.5 rounded-xl transition"
+              >
+                {isSubmitting ? "Posting..." : "Publish Thread"}
+              </button>
+            </form>
+          </SheetContent>
+        </Sheet>
+
+
       </div>
     </main>
   );

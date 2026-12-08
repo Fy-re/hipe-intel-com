@@ -7,8 +7,8 @@ import { Profile } from "@/models/Profile";
 import { ProfileType } from "@/types/Profile";
 import Link from "next/link";
 
-export default async function Page(props: any) {
-  const id = props?.params?.id;
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
 
   await connectToDatabase();
 
