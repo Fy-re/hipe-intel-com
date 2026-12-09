@@ -5,6 +5,8 @@ import mongoose from "mongoose";
 const ProfileSchema = new mongoose.Schema({
   userId: { type: String, required: true, unique: true },
   username: { type: String, required: true, unique: true }, // ✅ add this
+  isPrivate: { type: Boolean, default: false },
+  verifiedBadge: { type: String, default: "" },
   occupation: String,
   major: String,
   school: String,

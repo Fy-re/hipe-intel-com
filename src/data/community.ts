@@ -147,6 +147,8 @@ export function isUpcomingEvent(event: CommunityEvent): boolean {
 export interface Reply {
   id: string;
   author: string;
+  authorId?: string;
+  verifiedBadge?: string;
   createdAt: string;
   content: string;
 }

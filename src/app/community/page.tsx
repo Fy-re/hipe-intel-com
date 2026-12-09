@@ -54,22 +54,46 @@ function CommunityContent() {
 
   const activeReplies = activePost ? repliesByPost[activePost.id] ?? [] : [];
 
-  const handleAddReply = (e: React.FormEvent) => {
+  const handleAddReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activePost || !replyText.trim()) return;
 
-    const newReply: Reply = {
-      id: Date.now().toString(),
-      author: "you",
-      createdAt: "Just now",
-      content: replyText.trim(),
-    };
+    try {
+      const res = await fetch(`/api/posts/${activePost.id}/replies`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: replyText.trim() }),
+      });
 
-    setRepliesByPost((prev) => ({
-      ...prev,
-      [activePost.id]: [...(prev[activePost.id] ?? []), newReply],
-    }));
-    setReplyText("");
+      if (!res.ok) return;
+      const saved = await res.json();
+
+      const newReply: Reply = {
+        id: saved._id,
+        author: saved.author,
+        authorId: saved.authorId,
+        verifiedBadge: saved.verifiedBadge,
+        createdAt: "Just now",
+        content: saved.content,
+      };
+
+      // Add reply to the open thread drawer
+      setRepliesByPost((prev) => ({
+        ...prev,
+        [activePost.id]: [...(prev[activePost.id] ?? []), newReply],
+      }));
+
+      // Bump the reply count on the post card in the feed
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === activePost.id ? { ...p, replies: p.replies + 1 } : p
+        )
+      );
+
+      setReplyText("");
+    } catch (err) {
+      console.error("Error saving reply:", err);
+    }
   };
 
   const [posts, setPosts] = useState<Post[]>(POSTS);
@@ -86,20 +110,40 @@ function CommunityContent() {
         if (!res.ok) return;
         const data = await res.json();
 
-        const dbPosts: Post[] = data.map((p: any) => ({
-          id: p._id,
-          groupId: p.groupId,
-          title: p.title,
-          author: p.author,
-          authorId: p.authorId,
-          verifiedBadge: p.verifiedBadge,
-          createdAt: new Date(p.createdAt).toLocaleDateString(),
-          content: p.content,
-          replies: Array.isArray(p.replies) ? p.replies.length : 0,
-        }));
+        const dbReplies: Record<string, Reply[]> = {};
 
-        // Shows real MongoDB posts at the top, followed by starter posts
-        setPosts(dbPosts.length > 0 ? dbPosts : POSTS);
+        const dbPosts: Post[] = data.map((p: any) => {
+          dbReplies[p._id] = Array.isArray(p.replies)
+            ? p.replies.map((r: any) => ({
+              id: r._id,
+              author: r.author,
+              authorId: r.authorId,
+              verifiedBadge: r.verifiedBadge,
+              createdAt: new Date(r.createdAt).toLocaleDateString(),
+              content: r.content,
+            }))
+            : [];
+
+          return {
+            id: p._id,
+            groupId: p.groupId,
+            title: p.title,
+            author: p.author,
+            authorId: p.authorId,
+            verifiedBadge: p.verifiedBadge,
+            createdAt: new Date(p.createdAt).toLocaleDateString(),
+            content: p.content,
+            replies: dbReplies[p._id].length,
+          };
+        });
+
+        if (dbPosts.length > 0) {
+          setPosts(dbPosts);
+          setRepliesByPost(dbReplies);
+        } else {
+          setPosts(POSTS);
+          setRepliesByPost(INITIAL_REPLIES);
+        }
       } catch (err) {
         console.error("Error loading posts:", err);
       }
